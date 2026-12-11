@@ -1,0 +1,57 @@
+{
+  "name": "vint-wine-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "REST API for the VINT Wine Web Application",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "nodemon --watch src --ext js,json --exec \"node --env-file=.env src/server.js\"",
+    "start": "node src/server.js",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy && prisma generate",
+    "db:seed": "node --env-file=.env prisma/seed.js",
+    "db:seed:demo": "node --env-file=.env prisma/seed-demo.js",
+    "db:reset": "prisma migrate reset --force --skip-seed",
+    "db:studio": "prisma studio",
+    "db:backup": "node --env-file=.env scripts/backup.js",
+    "test": "node --env-file=.env.test --experimental-vm-modules --no-warnings node_modules/jest/bin/jest.js --runInBand",
+    "test:db": "node --env-file=.env.test scripts/prepare-test-db.js",
+    "setup": "node scripts/setup-env.js"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "transform": {},
+    "testTimeout": 30000,
+    "testMatch": [
+      "**/tests/**/*.test.js"
+    ]
+  },
+  "dependencies": {
+    "@json2csv/plainjs": "^7.0.8",
+    "@prisma/client": "^6.19.3",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "bcrypt": "^6.0.0",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "csv-parse": "^7.0.3",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.5.0",
+    "node-cron": "^4.6.0",
+    "nodemailer": "^10.6.5",
+    "pdfkit": "^0.21.0",
+    "tesseract.js": "^7.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "jest": "^30.5.2",
+    "nodemon": "^3.1.14",
+    "prisma": "^6.19.3",
+    "supertest": "^7.3.2"
+  }
+}
