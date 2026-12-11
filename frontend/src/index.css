@@ -1,0 +1,135 @@
+@import 'tailwindcss';
+
+@font-face {
+  font-family: 'Manrope';
+  src: url('./assets/fonts/manrope-latin.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Playfair Display';
+  src: url('./assets/fonts/playfair-display-latin.woff2') format('woff2');
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+/* Every colour, size and radius of the VINT design lives here. Each value
+   becomes a class: --color-burgundy gives bg-burgundy, text-burgundy, ... */
+@theme {
+  --color-cream: #f6f5d8;
+  --color-cream-deep: #ededcf;
+  --color-ivory: #f7f1e3;
+  --color-ivory-soft: #fbf8ee;
+  --color-warm-gray: #ddd8d2;
+  --color-warm-gray-deep: #c9c2b9;
+  --color-burgundy: #430005;
+  --color-burgundy-mid: #5b0b10;
+  --color-burgundy-bright: #7a1520;
+  --color-ink: #0d0d0d;
+  --color-gold: #b08d34;
+
+  /* The colour behind each kind of wine. */
+  --color-panel-white: #ebe3a6;
+  --color-panel-red: #cfa5ab;
+  --color-panel-strawberry: #efb3a3;
+  --color-panel-coconut: #f3c679;
+
+  --color-body: #34211c;
+  --color-muted: #6f5c53;
+  --color-faint: #7b6b62;
+  --color-on-dark: #f7f1e3;
+
+  --color-line: rgb(67 0 5 / 0.14);
+  --color-line-strong: rgb(67 0 5 / 0.4);
+
+  --color-success: #2f6b3f;
+  --color-success-soft: #e3f0e6;
+  --color-warning: #8a5a12;
+  --color-warning-soft: #f8eeda;
+  --color-info: #2c5670;
+  --color-info-soft: #e2edf3;
+  --color-danger: #8c1d1d;
+  --color-danger-soft: #f7e4e4;
+
+  /* Charts: checked for colour-blind readers. Always use them in this order. */
+  --color-chart-1: #a3283a;
+  --color-chart-2: #a87b12;
+  --color-chart-3: #1f74b8;
+  --color-chart-4: #5f8a1f;
+
+  --font-serif: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Manrope', -apple-system, 'Segoe UI', sans-serif;
+
+  --text-xs: 0.78rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.975rem;
+  --text-lg: clamp(1.0625rem, 0.4vw + 0.98rem, 1.1875rem);
+  --text-xl: clamp(1.25rem, 0.8vw + 1.05rem, 1.5rem);
+  --text-2xl: clamp(1.6rem, 1.6vw + 1.2rem, 2.25rem);
+  --text-3xl: clamp(2rem, 2.6vw + 1.3rem, 3rem);
+  --text-4xl: clamp(2.5rem, 4.6vw + 1.2rem, 4.5rem);
+
+  --spacing-gutter: clamp(1.125rem, 4vw, 2.5rem);
+  --spacing-section: clamp(3rem, 6.5vw, 6rem);
+  --container-page: 1240px;
+
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 28px;
+
+  --shadow-sm: 0 2px 8px rgb(52 33 28 / 0.07);
+  --shadow-md: 0 8px 24px rgb(52 33 28 / 0.1);
+  --shadow-lg: 0 18px 48px rgb(52 33 28 / 0.18);
+}
+
+@layer base {
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body { @apply min-h-dvh bg-cream font-sans text-base leading-relaxed text-body antialiased; }
+  h1, h2, h3, h4 { @apply font-serif font-bold leading-tight text-burgundy; text-wrap: balance; }
+  .font-serif, h1, h2, h3, h4 { font-variant-numeric: lining-nums; }
+  button, [role='button'], summary { cursor: pointer; }
+  :disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--color-burgundy-bright); outline-offset: 2px; }
+  .on-dark :focus-visible { outline-color: var(--color-gold); }
+  ::selection { background: var(--color-burgundy); color: var(--color-on-dark); }
+  dialog { margin: auto; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
+  }
+}
+
+@layer components {
+  .container-page { @apply mx-auto w-full max-w-page px-gutter; }
+  .link { @apply font-semibold text-burgundy-bright underline decoration-line-strong underline-offset-4 hover:decoration-burgundy-bright; }
+
+  /* A table on wide screens. On phones every row becomes a card and each value
+     shows its column name, so nothing scrolls sideways. */
+  .data-table { @apply w-full text-sm; }
+  .data-table th { @apply border-b border-line px-4 py-3 text-left text-xs font-bold text-muted; }
+  .data-table td { @apply border-b border-line px-4 py-3 align-middle; }
+  .data-table tbody tr:last-child td { @apply border-b-0; }
+  .data-table tbody tr { @apply transition-colors hover:bg-ivory-soft; }
+  .data-table .number { @apply whitespace-nowrap text-right tabular-nums; }
+
+  @media (width < 48rem) {
+    .data-table, .data-table tbody { @apply block; }
+    .data-table thead { @apply sr-only; }
+    .data-table tr { @apply grid gap-1 border-b border-line px-4 py-4; }
+    .data-table tbody tr:last-child { @apply border-b-0; }
+    .data-table td { @apply flex items-center justify-between gap-4 border-0 px-0 py-1 text-right; }
+    .data-table td::before { content: attr(data-label); @apply shrink-0 text-left text-xs font-semibold text-muted; }
+    .data-table td[data-label='']::before { content: none; }
+    .data-table td.full { @apply justify-start text-left; }
+    .data-table td.full::before { content: none; }
+  }
+}
+
+@utility appear {
+  animation: appear 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes appear {
+  from { opacity: 0; transform: translateY(8px); }
+}
