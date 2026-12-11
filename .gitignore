@@ -1,0 +1,25 @@
+# Installed packages
+node_modules/
+.venv/
+
+# Passwords and local settings. Only the .example files are shared.
+.env
+.env.*
+!.env.example
+!.env.test.example
+
+# Files made while the system runs: uploads, emails and backups
+backend/storage/
+
+# Build results and caches
+dist/
+coverage/
+__pycache__/
+.pytest_cache/
+*.log
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
