@@ -1,0 +1,740 @@
+// VINT Wine Web Application - database schema (PostgreSQL).
+// One shared schema is used by all five modules. Agree on changes in the group
+// before editing this file, then run: npm run db:migrate
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Accounts, roles and security (System Administrator module)
+// ---------------------------------------------------------------------------
+
+enum RoleCode {
+  CUSTOMER
+  SALES_STAFF
+  INVENTORY_MANAGER
+  BUSINESS_MANAGER
+  SYSTEM_ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model Role {
+  id          Int              @id @default(autoincrement())
+  code        RoleCode         @unique
+  name        String
+  description String
+  level       Int
+  permissions RolePermission[]
+  users       User[]
+}
+
+model Permission {
+  id          Int              @id @default(autoincrement())
+  code        String           @unique
+  description String
+  module      String
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       Int
+  permissionId Int
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model User {
+  id                  Int           @id @default(autoincrement())
+  name                String
+  email               String        @unique // always stored in lower case
+  passwordHash        String
+  phone               String?
+  roleId              Int
+  role                Role          @relation(fields: [roleId], references: [id])
+  status              AccountStatus @default(ACTIVE)
+  failedLoginAttempts Int           @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  customerProfile  CustomerProfile?
+  addresses        Address[]
+  sessions         Session[]
+  loginAttempts    LoginAttempt[]
+  resetTokens      PasswordResetToken[]
+  cart             Cart?
+  orders           Order[]
+  reviews          Review[]             @relation("ReviewAuthor")
+  moderatedReviews Review[]             @relation("ReviewModerator")
+  auditLogs        AuditLog[]
+  stockMovements   StockMovement[]
+  statusChanges    OrderStatusHistory[]
+  verifiedPayments Payment[]
+  importedFiles    ImportedFile[]
+  predictionModels PredictionModel[]
+
+  @@index([roleId, status])
+  @@index([name])
+}
+
+model CustomerProfile {
+  id             Int      @id @default(autoincrement())
+  userId         Int      @unique
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dateOfBirth    DateTime @db.Date
+  ageConfirmedAt DateTime
+}
+
+model Address {
+  id            Int      @id @default(autoincrement())
+  userId        Int
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label         String
+  recipientName String
+  phone         String
+  line1         String
+  line2         String?
+  city          String
+  district      String
+  isDefault     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Session {
+  id         String    @id // random id, also stored inside the JWT
+  userId     Int
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  @@index([userId])
+}
+
+model LoginAttempt {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  email     String
+  success   Boolean
+  reason    String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([email])
+}
+
+model PasswordResetToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique // only a hash is stored, never the emailed token
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String?
+  oldValues Json?
+  newValues Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([entity, entityId])
+  @@index([action])
+}
+
+model SystemSetting {
+  key       String   @id
+  value     String
+  isSecret  Boolean  @default(false) // secret values are stored encrypted
+  updatedAt DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Products, stock and suppliers (Inventory Manager module)
+// ---------------------------------------------------------------------------
+
+enum ProductKind {
+  WINE
+  GLASS
+  OTHER
+}
+
+enum StockMovementType {
+  RECEIPT
+  ADJUSTMENT
+  RESERVATION
+  RELEASE
+  DEDUCTION
+  RETURN
+}
+
+enum AdjustmentReason {
+  BREAKAGE
+  DAMAGE
+  COUNT_CORRECTION
+  OTHER
+}
+
+model Category {
+  id          Int         @id @default(autoincrement())
+  name        String      @unique
+  slug        String      @unique
+  kind        ProductKind
+  description String?
+  products    Product[]
+  promotions  Promotion[]
+}
+
+model Product {
+  id            Int       @id @default(autoincrement())
+  sku           String    @unique
+  slug          String    @unique
+  name          String
+  description   String
+  type          String? // for example "Red wine" or "Coupe"
+  volumeMl      Int? // wines
+  capacityMl    Int? // glasses
+  price         Decimal   @db.Decimal(10, 2)
+  isActive      Boolean   @default(true)
+  isFeatured    Boolean   @default(false)
+  categoryId    Int
+  category      Category  @relation(fields: [categoryId], references: [id])
+  pairedGlassId Int?
+  pairedGlass   Product?  @relation("GlassPairing", fields: [pairedGlassId], references: [id], onDelete: SetNull)
+  pairedWines   Product[] @relation("GlassPairing")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  images            ProductImage[]
+  inventory         Inventory?
+  stockMovements    StockMovement[]
+  cartItems         CartItem[]
+  orderItems        OrderItem[]
+  reviews           Review[]
+  promotions        Promotion[]
+  historicalSales   HistoricalSalesRecord[]
+  importRows        ImportRow[]
+  predictionResults PredictionResult[]
+
+  @@index([categoryId, isActive])
+  @@index([price])
+}
+
+model ProductImage {
+  id        Int     @id @default(autoincrement())
+  productId Int
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String
+  altText   String
+  sortOrder Int     @default(0)
+
+  @@index([productId])
+}
+
+model Inventory {
+  productId    Int      @id
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  onHand       Int      @default(0)
+  reserved     Int      @default(0)
+  reorderLevel Int      @default(0)
+  updatedAt    DateTime @updatedAt
+}
+
+model StockMovement {
+  id             Int               @id @default(autoincrement())
+  productId      Int
+  product        Product           @relation(fields: [productId], references: [id])
+  type           StockMovementType
+  onHandChange   Int               @default(0)
+  reservedChange Int               @default(0)
+  onHandAfter    Int
+  reservedAfter  Int
+  reason         AdjustmentReason?
+  note           String?
+  supplierId     Int?
+  supplier       Supplier?         @relation(fields: [supplierId], references: [id])
+  unitCost       Decimal?          @db.Decimal(10, 2)
+  referenceNo    String? // supplier invoice number
+  orderId        Int?
+  order          Order?            @relation(fields: [orderId], references: [id])
+  userId         Int?
+  user           User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt      DateTime          @default(now())
+
+  @@index([productId, createdAt])
+  @@index([type, createdAt])
+  @@index([orderId])
+}
+
+model Supplier {
+  id            Int             @id @default(autoincrement())
+  name          String          @unique
+  contactPerson String?
+  phone         String?
+  email         String?
+  address       String?
+  notes         String?
+  isActive      Boolean         @default(true)
+  createdAt     DateTime        @default(now())
+  movements     StockMovement[]
+}
+
+// ---------------------------------------------------------------------------
+// Cart, orders and reviews (Customer and Sales / Order Staff modules)
+// ---------------------------------------------------------------------------
+
+model Cart {
+  id        Int        @id @default(autoincrement())
+  userId    Int        @unique
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt DateTime   @updatedAt
+  items     CartItem[]
+}
+
+model CartItem {
+  id        Int     @id @default(autoincrement())
+  cartId    Int
+  cart      Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId Int
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity  Int
+
+  @@unique([cartId, productId])
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PACKED
+  DISPATCHED
+  DELIVERED
+  CANCELLED
+  RETURNED
+}
+
+enum PaymentMethod {
+  COD
+  BANK_TRANSFER
+  VINT_PAY
+}
+
+enum PaymentStatus {
+  PENDING_COLLECTION // cash on delivery, not collected yet
+  AWAITING_SLIP // bank transfer, no slip uploaded yet
+  SLIP_SUBMITTED // bank transfer, waiting for staff to check the slip
+  REJECTED // bank transfer slip rejected by staff
+  INITIATED // VINT Pay session opened, no result yet
+  PENDING // VINT Pay reported that the payment is still processing
+  PAID
+  FAILED
+  CANCELLED
+  TIMED_OUT
+  REFUND_DUE // a paid order was cancelled or returned
+  REFUNDED
+}
+
+model Order {
+  id             Int           @id @default(autoincrement())
+  orderNumber    String        @unique
+  userId         Int
+  user           User          @relation(fields: [userId], references: [id])
+  status         OrderStatus   @default(PENDING)
+  paymentMethod  PaymentMethod
+  // Copy of the latest payment's status, updated in the same transaction, so
+  // that staff can filter thousands of orders without joining every payment.
+  paymentStatus  PaymentStatus
+  subtotal       Decimal       @db.Decimal(10, 2)
+  discountAmount Decimal       @default(0) @db.Decimal(10, 2)
+  deliveryFee    Decimal       @db.Decimal(10, 2)
+  totalAmount    Decimal       @db.Decimal(10, 2)
+  discountCodeId Int?
+  discountCode   DiscountCode? @relation(fields: [discountCodeId], references: [id])
+  recipientName  String
+  phone          String
+  addressLine1   String
+  addressLine2   String?
+  city           String
+  district       String
+  customerNote   String?
+  ageConfirmedAt DateTime
+  cancelReason   String?
+  returnReason   String?
+  createdAt      DateTime      @default(now())
+  confirmedAt    DateTime?
+  updatedAt      DateTime      @updatedAt
+
+  items          OrderItem[]
+  payments       Payment[]
+  delivery       Delivery?
+  history        OrderStatusHistory[]
+  stockMovements StockMovement[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([paymentMethod, paymentStatus])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id          Int     @id @default(autoincrement())
+  orderId     Int
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   Int
+  product     Product @relation(fields: [productId], references: [id])
+  // Name, SKU and prices are copied so later product changes never alter old orders.
+  productName String
+  sku         String
+  listPrice   Decimal @db.Decimal(10, 2)
+  unitPrice   Decimal @db.Decimal(10, 2)
+  quantity    Int
+  lineTotal   Decimal @db.Decimal(10, 2)
+
+  @@unique([orderId, productId])
+  @@index([productId])
+}
+
+model OrderStatusHistory {
+  id         Int          @id @default(autoincrement())
+  orderId    Int
+  order      Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  fromStatus OrderStatus?
+  toStatus   OrderStatus
+  note       String?
+  userId     Int?
+  user       User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt  DateTime     @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+model Delivery {
+  id             Int       @id @default(autoincrement())
+  orderId        Int       @unique
+  order          Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courierName    String
+  trackingNumber String
+  dispatchedAt   DateTime  @default(now())
+  deliveredAt    DateTime?
+  note           String?
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  HIDDEN
+}
+
+model Review {
+  id            Int          @id @default(autoincrement())
+  userId        Int
+  user          User         @relation("ReviewAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  productId     Int
+  product       Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  rating        Int
+  comment       String
+  status        ReviewStatus @default(PENDING)
+  moderatedById Int?
+  moderatedBy   User?        @relation("ReviewModerator", fields: [moderatedById], references: [id], onDelete: SetNull)
+  moderatedAt   DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@unique([userId, productId])
+  @@index([productId, status])
+  @@index([status, createdAt])
+}
+
+model ContactMessage {
+  id        Int       @id @default(autoincrement())
+  name      String
+  email     String
+  phone     String?
+  subject   String
+  message   String
+  handledAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Payments
+// ---------------------------------------------------------------------------
+
+// One row per payment attempt. Retrying an online payment adds a new row, so
+// the full payment history of an order is kept.
+model Payment {
+  id              Int           @id @default(autoincrement())
+  orderId         Int
+  order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  method          PaymentMethod
+  status          PaymentStatus
+  transactionRef  String        @unique
+  amount          Decimal       @db.Decimal(10, 2)
+  currency        String        @default("LKR")
+  slipFile        String?
+  slipUploadedAt  DateTime?
+  rejectionReason String?
+  failureReason   String?
+  verifiedById    Int?
+  verifiedBy      User?         @relation(fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt      DateTime?
+  paidAt          DateTime?
+  refundNote      String?
+  refundedAt      DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  events             PaymentEvent[]
+  gatewayTransaction GatewayTransaction?
+
+  @@index([orderId, createdAt])
+  @@index([method, status])
+}
+
+enum CallbackStatus {
+  NOT_A_CALLBACK
+  PROCESSED
+  DUPLICATE
+  REJECTED
+}
+
+// Everything that happens to a payment, including callbacks that were refused.
+model PaymentEvent {
+  id             Int            @id @default(autoincrement())
+  paymentId      Int?
+  payment        Payment?       @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  type           String
+  // The id the gateway gives each callback. Unique, so the same callback can
+  // never be processed twice even if it arrives twice at the same moment.
+  gatewayEventId String?        @unique
+  callbackStatus CallbackStatus @default(NOT_A_CALLBACK)
+  message        String?
+  payload        Json?
+  createdAt      DateTime       @default(now())
+
+  @@index([paymentId, createdAt])
+  @@index([createdAt])
+}
+
+enum GatewayStatus {
+  OPEN
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  EXPIRED
+}
+
+// The VINT Pay sandbox's own record of a transaction. The shop never edits this
+// table directly: it asks the gateway service, as it would ask a real provider.
+model GatewayTransaction {
+  id            String        @id // gateway transaction id, for example VPAY-...
+  paymentId     Int           @unique
+  payment       Payment       @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  sessionToken  String        @unique
+  merchantRef   String        @unique
+  merchantId    String
+  amount        Decimal       @db.Decimal(10, 2)
+  currency      String
+  status        GatewayStatus @default(OPEN)
+  resultCode    String?
+  resultMessage String?
+  response      Json?
+  expiresAt     DateTime
+  completedAt   DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Promotions, delivery charges, history and predictions (Business Manager)
+// ---------------------------------------------------------------------------
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED
+}
+
+model Promotion {
+  id         Int          @id @default(autoincrement())
+  name       String
+  type       DiscountType
+  value      Decimal      @db.Decimal(10, 2)
+  productId  Int?
+  product    Product?     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  categoryId Int?
+  category   Category?    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  startsAt   DateTime
+  endsAt     DateTime
+  isActive   Boolean      @default(true)
+  createdAt  DateTime     @default(now())
+
+  @@index([isActive, startsAt, endsAt])
+}
+
+model DiscountCode {
+  id             Int          @id @default(autoincrement())
+  code           String       @unique // always upper case
+  type           DiscountType
+  value          Decimal      @db.Decimal(10, 2)
+  minOrderAmount Decimal      @default(0) @db.Decimal(10, 2)
+  maxUses        Int?
+  startsAt       DateTime
+  endsAt         DateTime
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  orders         Order[]
+}
+
+model DeliveryCharge {
+  id          Int      @id @default(autoincrement())
+  district    String   @unique
+  fee         Decimal  @db.Decimal(10, 2)
+  isActive    Boolean  @default(true)
+  // false until the business manager has saved the client's real charge
+  isConfirmed Boolean  @default(false)
+  updatedAt   DateTime @updatedAt
+}
+
+enum ImportSource {
+  CSV
+  OCR
+}
+
+enum ImportStatus {
+  REVIEW
+  IMPORTED
+  FAILED
+  DISCARDED
+}
+
+model ImportedFile {
+  id            Int                     @id @default(autoincrement())
+  originalName  String
+  storedName    String
+  source        ImportSource
+  status        ImportStatus
+  isSample      Boolean                 @default(false)
+  ocrConfidence Decimal?                @db.Decimal(5, 2)
+  extractedText String?
+  errorMessage  String?
+  uploadedById  Int?
+  uploadedBy    User?                   @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime                @default(now())
+  importedAt    DateTime?
+  rows          ImportRow[]
+  records       HistoricalSalesRecord[]
+
+  @@index([createdAt])
+}
+
+// Rows waiting to be reviewed and corrected before they become real records.
+model ImportRow {
+  id              Int          @id @default(autoincrement())
+  fileId          Int
+  file            ImportedFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  rowNumber       Int
+  rawText         String
+  orderDate       String?
+  productText     String?
+  productId       Int?
+  product         Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+  quantity        String?
+  amount          String?
+  orderReference  String?
+  errors          String[]
+  warnings        String[]
+  isProductChosen Boolean      @default(false) // picked by the manager, not guessed
+  allowDuplicate  Boolean      @default(false)
+  isExcluded      Boolean      @default(false)
+
+  @@index([fileId, rowNumber])
+}
+
+model HistoricalSalesRecord {
+  id             Int          @id @default(autoincrement())
+  orderDate      DateTime     @db.Date
+  productId      Int
+  product        Product      @relation(fields: [productId], references: [id])
+  quantity       Int
+  amount         Decimal      @db.Decimal(10, 2)
+  orderReference String?
+  isSample       Boolean      @default(false)
+  fileId         Int
+  file           ImportedFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+
+  @@index([productId, orderDate])
+  @@index([orderDate])
+}
+
+model PredictionModel {
+  id             Int                @id @default(autoincrement())
+  version        String             @unique
+  algorithm      String
+  trainedFrom    DateTime           @db.Date
+  trainedTo      DateTime           @db.Date
+  trainingMonths Int
+  holdoutMonths  Int
+  horizonMonths  Int
+  mae            Decimal            @db.Decimal(10, 3)
+  baselineMae    Decimal            @db.Decimal(10, 3)
+  usesSampleData Boolean
+  warnings       String[]
+  details        Json?
+  trainedById    Int?
+  trainedBy      User?              @relation(fields: [trainedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime           @default(now())
+  results        PredictionResult[]
+}
+
+enum PredictionKind {
+  HOLDOUT // a past month the model was not shown, used to measure accuracy
+  FORECAST // a future month
+}
+
+model PredictionResult {
+  id                Int             @id @default(autoincrement())
+  modelId           Int
+  model             PredictionModel @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  productId         Int
+  product           Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  kind              PredictionKind
+  month             DateTime        @db.Date
+  predictedQuantity Decimal         @db.Decimal(10, 2)
+  actualQuantity    Int?
+
+  @@unique([modelId, productId, month])
+  @@index([month])
+}
